@@ -1,0 +1,148 @@
+image:
+  name: atlassian/default-image:2
+
+definitions:
+  steps:
+    - step: &runs-on-self-hosted-runner
+        name: Set up running on self hosted runner
+        runs-on:
+          - 'fpt'
+          - 'self.hosted'
+          - 'linux.shell'
+
+    - step: &export-environment
+        name: Export bitbucket deployment environment variable
+        deployment: environment
+        script:
+          - printenv > env.text
+        artifacts:
+          - env.text
+    - step: &building-browser-agent-be-image
+        name: Building browser-agent-be image
+        script:
+          - sed -i -e '/ /d' env.text
+          - export $(cat env.text | xargs)
+          - APP_NAME=browser-agent-be-${BITBUCKET_BRANCH}
+          - REGISTRY=${REGISTRY}
+          - IMAGE=${REGISTRY}/$APP_NAME
+          - TAG=${BITBUCKET_BUILD_NUMBER}
+          - IMAGE_NAME=${IMAGE}:${TAG}
+
+          - aws ecr get-login-password --region ap-southeast-1 | docker login --username AWS --password-stdin ${REGISTRY}
+          - aws ecr describe-repositories --repository-names ${APP_NAME} || aws ecr create-repository --repository-name ${APP_NAME}
+
+          - sudo docker build -t $IMAGE_NAME .
+          - sudo snyk auth $SNYK_TOKEN
+
+          # scan the built docker image
+          - sudo snyk container test $IMAGE_NAME --file=Dockerfile --severity-threshold=high || true
+
+          # optionally monitor the image
+          - sudo snyk container monitor $IMAGE_NAME --file=Dockerfile
+          - sudo docker push $IMAGE_NAME
+
+    - step: &building-recapcha-image
+        name: Building recapcha image
+        condition:
+          changesets:
+            includePaths:
+              - "Text_Captcha_breaker/**"
+        script:
+          - sed -i -e '/ /d' env.text
+          - export $(cat env.text | xargs)
+          - APP_NAME=recaptcha-${BITBUCKET_BRANCH}
+          - REGISTRY=${REGISTRY}
+          - IMAGE=${REGISTRY}/$APP_NAME
+          - TAG=${BITBUCKET_BUILD_NUMBER}
+          - IMAGE_NAME=${IMAGE}:${TAG}
+
+          - aws ecr get-login-password --region ap-southeast-1 | docker login --username AWS --password-stdin ${REGISTRY}
+          - aws ecr describe-repositories --repository-names ${APP_NAME} || aws ecr create-repository --repository-name ${APP_NAME}
+          - cd Text_Captcha_breaker
+
+          - sudo docker build -t $IMAGE_NAME .
+          - sudo snyk auth $SNYK_TOKEN
+
+          # scan the built docker image
+          - sudo snyk container test $IMAGE_NAME --file=Dockerfile --severity-threshold=high || true
+
+          # optionally monitor the image
+          - sudo snyk container monitor $IMAGE_NAME --file=Dockerfile
+          - sudo docker push $IMAGE_NAME
+
+    - step: &deploy-smartlog
+        name: Deploy service browser-agent-be
+        script:
+          - sed -i -e '/ /d' env.text
+          - export $(cat env.text | xargs)
+
+          - APP_NAME=browser-agent-be-${BITBUCKET_BRANCH}
+          - REGISTRY=${REGISTRY}
+          - IMAGE=${REGISTRY}/$APP_NAME
+          - TAG=${BITBUCKET_BUILD_NUMBER}
+          - export HOME=/opt/argocd/
+          - argocd login argocd.smartlogix.asia --username ${USER} --password ${PASSWORD} --insecure
+
+          - argocd app set ${APP_NAME}
+            -p be.image.repository=${IMAGE}
+            -p be.image.tag=${TAG} --grpc-web
+          - argocd app sync ${APP_NAME} --grpc-web
+          - argocd app wait ${APP_NAME} --timeout 300 --health
+
+    - step: &deploy-recapcha-dev
+        name: Deploy service recapcha
+        condition:
+          changesets:
+            includePaths:
+              - "Text_Captcha_breaker/**"
+        script:
+          - sed -i -e '/ /d' env.text
+          - export $(cat env.text | xargs)
+
+          - APP_NAME=recaptcha-${BITBUCKET_BRANCH}
+          - REGISTRY=${REGISTRY}
+          - IMAGE=${REGISTRY}/$APP_NAME
+          - TAG=${BITBUCKET_BUILD_NUMBER}
+          - export HOME=/opt/argocd/
+          - argocd login argocd.smartlogix.asia --username ${USER} --password ${PASSWORD} --insecure
+
+          - argocd app set ${APP_NAME}
+            -p be.image.repository=${IMAGE}
+            -p be.image.tag=${TAG} --grpc-web
+          - argocd app sync ${APP_NAME} --grpc-web
+          - argocd app wait ${APP_NAME} --timeout 300 --health
+
+    - step: &export-environment-aws
+        <<: *export-environment
+        <<: *runs-on-self-hosted-runner
+
+    - step: &building-dev
+        <<: *building-browser-agent-be-image
+        <<: *runs-on-self-hosted-runner
+
+    - step: &building-recapcha
+        <<: *building-recapcha-image
+        <<: *runs-on-self-hosted-runner
+
+    - step: &deploy-dev
+        <<: *deploy-smartlog
+        <<: *runs-on-self-hosted-runner
+    - step: &deploy-recapcha
+        <<: *deploy-recapcha-dev
+        <<: *runs-on-self-hosted-runner
+
+
+pipelines:
+  branches:
+    dev:
+      - step:
+          <<: *export-environment-aws
+          deployment: dev
+      - step:
+          <<: *building-dev
+      - step:
+          <<: *building-recapcha
+      - step:
+          <<: *deploy-recapcha
+      - step:
+          <<: *deploy-dev

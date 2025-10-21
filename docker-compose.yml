@@ -1,0 +1,44 @@
+version: '3.8'
+
+services:
+  smartlog-browser-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    container_name: smartlog-browser-agent
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - HOST=0.0.0.0
+      - LOG_LEVEL=info
+      # Thêm các environment variables cần thiết ở đây
+      # hoặc dùng env_file nếu có file .env
+      # - IDENTITY_SERVER_URL=https://smartlog-auth-be-dev.smartlogvn.com
+      # - IDENTITY_AUDIENCE=Auth
+      # - ALLOWED_ORIGINS=http://localhost:3000
+    env_file:
+      - .env  # Chỉ dùng nếu file .env tồn tại
+    volumes:
+      # Mount downloads directory cho invoice files
+      - ./downloads:/app/downloads
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "const http = require('http'); const options = { host: 'localhost', port: 3000, path: '/api/automation/health', timeout: 2000 }; const req = http.request(options, (res) => { if (res.statusCode === 200) process.exit(0); else process.exit(1); }); req.on('error', () => process.exit(1)); req.end();"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - smartlog-network
+
+networks:
+  smartlog-network:
+    driver: bridge
+
+volumes:
+  # redis_data:  # Uncomment nếu dùng Redis
+  downloads:
+    driver: local 

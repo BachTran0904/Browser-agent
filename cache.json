@@ -1,0 +1,8 @@
+{
+  "Click on the checkbox to the left of the text 'Kho'": {
+    "description": "checkbox to the left of the text 'Kho'",
+    "method": "click",
+    "arguments": [],
+    "selector": "xpath=/html[1]/body[1]/div[16]/div[2]/any[1]/panel[1]/div[1]/panel-body[1]/div[1]/grid-control[1]/div[1]/div[1]/div[1]/table[1]/thead[1]/tr[1]/th[1]/div[1]/label[1]/input[1]"
+  }
+}

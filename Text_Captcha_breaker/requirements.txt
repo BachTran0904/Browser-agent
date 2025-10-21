@@ -1,0 +1,7 @@
+numpy==2.2.5
+onnx==1.18.0
+onnxruntime==1.22.0
+pillow==11.2.1
+fastapi
+uvicorn
+starlette>=0.47.2 # not directly required, pinned by Snyk to avoid a vulnerability
